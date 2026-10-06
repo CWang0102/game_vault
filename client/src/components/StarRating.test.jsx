@@ -33,9 +33,9 @@ describe('StarRating', () => {
     expect(fillWidths()).toEqual(['100%', '100%', '100%', '0%', '0%']);
   });
 
-  it('displays a partial fill for a decimal rating', () => {
-    render(<StarRating rating={3.4} />);
-    expect(fillWidths()).toEqual(['100%', '100%', '100%', '40%', '0%']);
+  it('displays a partial fill for a half-step rating', () => {
+    render(<StarRating rating={3.5} />);
+    expect(fillWidths()).toEqual(['100%', '100%', '100%', '50%', '0%']);
   });
 
   it('calls onChange with the whole star value on keyboard activation', () => {
@@ -68,8 +68,8 @@ describe('StarRating', () => {
   });
 
   it('shows the numeric value next to the stars when showValue is set', () => {
-    render(<StarRating rating={3.4} showValue />);
-    expect(screen.getByTestId('rating-value')).toHaveTextContent('3.4 / 5');
+    render(<StarRating rating={3.5} showValue />);
+    expect(screen.getByTestId('rating-value')).toHaveTextContent('3.5 / 5');
   });
 
   it('shows a zeroed-out numeric value when there is no rating yet', () => {
@@ -92,14 +92,24 @@ describe('StarRating', () => {
     return container;
   }
 
-  it('commits a decimal value on a plain click (zero-distance drag)', () => {
+  it('commits a half-step value on a plain click (zero-distance drag)', () => {
     const handleChange = vi.fn();
     render(<StarRating onChange={handleChange} />);
     const container = mockContainerRect(100);
-    // 100px wide container / 5 stars = 20px per star; clientX 44 -> raw 2.2 -> quantized 2.3
+    // 100px wide container / 5 stars = 20px per star; clientX 44 -> raw 2.2 -> quantized 2.5 (half-star steps)
     fireEvent.mouseDown(container, { clientX: 44 });
     fireEvent.mouseUp(document, { clientX: 44 });
-    expect(handleChange).toHaveBeenCalledWith(2.3);
+    expect(handleChange).toHaveBeenCalledWith(2.5);
+  });
+
+  it('never commits below 1, the minimum rating the API accepts', () => {
+    const handleChange = vi.fn();
+    render(<StarRating onChange={handleChange} />);
+    const container = mockContainerRect(100);
+    // clientX 4 -> raw 0.2, which would be 0.5 without the floor
+    fireEvent.mouseDown(container, { clientX: 4 });
+    fireEvent.mouseUp(document, { clientX: 4 });
+    expect(handleChange).toHaveBeenCalledWith(1);
   });
 
   it('tracks a mouse drag continuously and commits the release position', () => {
@@ -110,7 +120,7 @@ describe('StarRating', () => {
     fireEvent.mouseMove(document, { clientX: 44 });
     fireEvent.mouseMove(document, { clientX: 84 });
     fireEvent.mouseUp(document, { clientX: 84 });
-    expect(handleChange).toHaveBeenCalledWith(4.3);
+    expect(handleChange).toHaveBeenCalledWith(4.5);
   });
 
   it('tracks a touch drag continuously and commits the release position', () => {
@@ -120,7 +130,7 @@ describe('StarRating', () => {
     fireEvent.touchStart(container, { touches: [{ clientX: 4 }] });
     fireEvent.touchMove(document, { touches: [{ clientX: 64 }] });
     fireEvent.touchEnd(document, { touches: [{ clientX: 64 }] });
-    expect(handleChange).toHaveBeenCalledWith(3.3);
+    expect(handleChange).toHaveBeenCalledWith(3.5);
   });
 
   it('toggles off via drag to the same value and immediately reflects 0 in the display', async () => {
@@ -140,11 +150,11 @@ describe('StarRating', () => {
       await new Promise((resolve) => requestAnimationFrame(resolve));
     });
     fireEvent.mouseUp(document, { clientX: 44 });
-    expect(handleChange).toHaveBeenLastCalledWith(2.3);
+    expect(handleChange).toHaveBeenLastCalledWith(2.5);
 
     // Simulate the parent re-rendering with the newly committed rating,
     // as GameModal/StatusConfirmModal do via a controlled `rating` prop.
-    rerender(<StarRating rating={2.3} onChange={handleChange} showValue />);
+    rerender(<StarRating rating={2.5} onChange={handleChange} showValue />);
 
     fireEvent.mouseDown(container, { clientX: 44 });
     await act(async () => {

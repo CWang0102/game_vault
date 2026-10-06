@@ -17,21 +17,15 @@ function fillFractionFor(rating, starValue) {
   return fraction;
 }
 
-function rawFillFractionFor(rawRating, starValue) {
-  return clamp(rawRating - (starValue - 1), 0, 1);
-}
-
 function rawValueFromClientX(clientX, rect) {
   const fraction = clamp((clientX - rect.left) / rect.width, 0, 1);
   return fraction * STAR_VALUES.length;
 }
 
-function quantizeToDecile(raw) {
+function quantizeToHalf(raw) {
   const starIndex = Math.min(STAR_VALUES.length - 1, Math.floor(raw));
-  const withinStarFraction = raw - starIndex;
-  const decile = Math.min(9, Math.floor(withinStarFraction * 10));
-  const value = starIndex + (decile + 1) / 10;
-  return Math.round(value * 10) / 10;
+  // The API/DB minimum rating is 1, so the first star only offers a full star.
+  return Math.max(1, starIndex + (raw - starIndex < 0.5 ? 0.5 : 1));
 }
 
 export default function StarRating({
@@ -42,7 +36,6 @@ export default function StarRating({
   showValue = false,
 }) {
   const [hoverRating, setHoverRating] = useState(0);
-  const [hoverRawRating, setHoverRawRating] = useState(0);
   const [hovering, setHovering] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
 
@@ -54,15 +47,14 @@ export default function StarRating({
   const recentTouchRef = useRef(0);
 
   function schedulePreviewUpdate(raw) {
-    const quantized = quantizeToDecile(raw);
+    const quantized = quantizeToHalf(raw);
     latestQuantizedRef.current = quantized;
-    pendingPreviewRef.current = { raw, quantized };
+    pendingPreviewRef.current = { quantized };
     if (rafRef.current) return;
     rafRef.current = requestAnimationFrame(() => {
       rafRef.current = null;
       const pending = pendingPreviewRef.current;
       if (!pending) return;
-      setHoverRawRating(pending.raw);
       setHoverRating(pending.quantized);
       setHovering(true);
     });
@@ -100,7 +92,6 @@ export default function StarRating({
     if (isDragging) return;
     setHovering(false);
     setHoverRating(0);
-    setHoverRawRating(0);
     containerRectRef.current = null;
     if (rafRef.current) {
       cancelAnimationFrame(rafRef.current);
@@ -140,7 +131,6 @@ export default function StarRating({
         cancelAnimationFrame(rafRef.current);
         rafRef.current = null;
       }
-      setHoverRawRating(nextRating);
       setHoverRating(nextRating);
       setIsDragging(false);
     }
@@ -178,7 +168,7 @@ export default function StarRating({
       >
         {STAR_VALUES.map((value) => {
           const fraction = hovering
-            ? rawFillFractionFor(hoverRawRating, value)
+            ? fillFractionFor(hoverRating, value)
             : fillFractionFor(rating, value);
           return (
             <button
