@@ -90,7 +90,13 @@ router.get('/', listValidation, (req, res, next) => {
       queryStr += ' WHERE ' + conditions.join(' AND ');
     }
 
-    queryStr += ' ORDER BY created_at DESC';
+    queryStr += ` ORDER BY CASE status
+      WHEN 'to_play' THEN 1
+      WHEN 'playing' THEN 2
+      WHEN 'completed' THEN 3
+      WHEN 'given_up' THEN 4
+      ELSE 5
+    END, created_at DESC`;
 
     const games = db.prepare(queryStr).all(...params);
     res.json({ games });
