@@ -22,7 +22,14 @@ const __dirname = dirname(__filename);
 dotenv.config({ path: join(__dirname, '.env') });
 
 const app = express();
+
+// Trust X-Forwarded-For only from a local reverse proxy (nginx), so req.ip is
+// the real client address and rate limits apply per client
+app.set('trust proxy', 'loopback');
+
 const PORT = process.env.PORT || 3001;
+// Listen on loopback only by default; nginx (or the Vite dev proxy) fronts the app
+const HOST = process.env.LISTEN_HOST || '127.0.0.1';
 const isProduction = process.env.NODE_ENV === 'production';
 
 // Security middleware
@@ -110,8 +117,8 @@ async function start() {
   await initDatabase();
   await runMigrations();
 
-  app.listen(PORT, () => {
-    console.log(`Game Vault server running on http://localhost:${PORT}`);
+  app.listen(PORT, HOST, () => {
+    console.log(`Game Vault server running on http://${HOST}:${PORT}`);
   });
 }
 
