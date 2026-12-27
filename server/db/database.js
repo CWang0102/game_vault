@@ -5,7 +5,8 @@ import { dirname, join } from 'path';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
-const DB_PATH = join(__dirname, '..', 'database.sqlite');
+// DATABASE_PATH lets tests (and other deployments) use a different file
+const DB_PATH = process.env.DATABASE_PATH || join(__dirname, '..', 'database.sqlite');
 
 let db = null;
 
