@@ -122,6 +122,11 @@ export default function Dashboard() {
   }
 
   async function handleDirectStatusChange(id, newStatus, rating = null, comment = null) {
+    // Omit rating/comment unless provided, so a status change keeps existing values
+    const update = { status: newStatus };
+    if (rating) update.rating = rating;
+    if (comment?.trim()) update.comment = comment.trim();
+
     try {
       const res = await fetch(`${API_BASE}/games/${id}`, {
         method: 'PUT',
@@ -129,11 +134,7 @@ export default function Dashboard() {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({
-          status: newStatus,
-          rating: rating || null,
-          comment: comment?.trim() || null,
-        }),
+        body: JSON.stringify(update),
       });
       if (!res.ok) throw new Error('Failed to update status');
       showToast(`Status updated to ${STATUS_LABELS[newStatus]}`);

@@ -157,23 +157,36 @@ router.put('/:id', requireRoot, updateGameValidation, (req, res, next) => {
       return res.status(404).json({ error: 'Game not found' });
     }
 
+    // Only update fields present in the body; an explicit null clears the
+    // optional fields (rating, comment, cover_url)
+    const updates = [];
+    const params = [];
+    if (title !== undefined) {
+      updates.push('title = ?');
+      params.push(title.trim());
+    }
+    if (status !== undefined) {
+      updates.push('status = ?');
+      params.push(status);
+    }
+    if (rating !== undefined) {
+      updates.push('rating = ?');
+      params.push(normalizeRating(rating));
+    }
+    if (comment !== undefined) {
+      updates.push('comment = ?');
+      params.push(comment?.trim() || null);
+    }
+    if (cover_url !== undefined) {
+      updates.push('cover_url = ?');
+      params.push(cover_url || null);
+    }
+
     db.prepare(`
       UPDATE games
-      SET title = COALESCE(?, title),
-          status = COALESCE(?, status),
-          rating = COALESCE(?, rating),
-          comment = COALESCE(?, comment),
-          cover_url = COALESCE(?, cover_url),
-          updated_at = CURRENT_TIMESTAMP
+      SET ${[...updates, 'updated_at = CURRENT_TIMESTAMP'].join(', ')}
       WHERE id = ?
-    `).run(
-      title?.trim() || null,
-      status || null,
-      normalizeRating(rating),
-      comment?.trim() || null,
-      cover_url !== undefined ? (cover_url || null) : null,
-      gameId
-    );
+    `).run(...params, gameId);
 
     const game = db.prepare('SELECT * FROM games WHERE id = ?').get(gameId);
     res.json({ game });
