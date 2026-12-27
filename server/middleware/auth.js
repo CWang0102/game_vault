@@ -21,13 +21,27 @@ export function authenticateToken(req, res, next) {
     return res.status(401).json({ error: 'Authentication required' });
   }
 
+  let user;
   try {
-    const user = jwt.verify(token, JWT_SECRET);
-    req.user = user;
-    next();
+    user = jwt.verify(token, JWT_SECRET);
   } catch (err) {
     return res.status(403).json({ error: 'Invalid or expired token' });
   }
+
+  // Re-check the account on every request so deleted, pending or rejected
+  // users lose access immediately instead of when their token expires
+  try {
+    const db = getDb();
+    const account = db.prepare('SELECT status FROM users WHERE id = ?').get(user.id);
+    if (!account || account.status === 'pending' || account.status === 'rejected') {
+      return res.status(403).json({ error: 'Account is not active' });
+    }
+  } catch (err) {
+    return next(err);
+  }
+
+  req.user = user;
+  next();
 }
 
 export function requireRoot(req, res, next) {
