@@ -214,21 +214,65 @@ openssl rand -base64 32
 npm run build
 ```
 
-### 5. Run with PM2 (Process Manager)
+### 5. Run with systemd
 
-PM2 keeps the server running in the background and restarts it if it crashes.
+systemd keeps the server running in the background, restarts it if it crashes, and starts it on boot. The app runs as its own unprivileged user rather than `root`. The examples below assume the code is in `/home/user/game_vault`; replace that with your actual path.
+
+Create the user, and keep the secrets file private (systemd reads it as `root` and passes the values to the app):
 
 ```bash
-# Install PM2 globally
-npm install -g pm2
-
-# Start the app
-pm2 start server/index.js --name game-vault
-
-# Save the process list so it restarts on reboot
-pm2 save
-pm2 startup
+sudo useradd --system --no-create-home --shell /usr/sbin/nologin gamevault
+sudo chmod 600 server/.env
 ```
+
+The `gamevault` user must be able to read the code: it needs execute permission on every parent directory and read permission on the project files (other than `server/.env`).
+
+Create `/etc/systemd/system/game-vault.service`:
+
+```ini
+[Unit]
+Description=Game Vault
+After=network.target
+
+[Service]
+Type=simple
+User=gamevault
+Group=gamevault
+UMask=0077
+WorkingDirectory=/home/user/game_vault
+EnvironmentFile=/home/user/game_vault/server/.env
+Environment=NODE_ENV=production
+Environment=DATABASE_PATH=/var/lib/game-vault/database.sqlite
+ExecStart=/usr/bin/node server/index.js
+Restart=on-failure
+RestartSec=5
+StateDirectory=game-vault
+StateDirectoryMode=0700
+NoNewPrivileges=true
+ProtectSystem=strict
+PrivateTmp=true
+PrivateDevices=true
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target
+```
+
+Then start it:
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now game-vault
+systemctl status game-vault
+```
+
+In production the database lives at `/var/lib/game-vault/database.sqlite`, outside the project folder. Include that file in your backups. Set `DATABASE_PATH` in the service file as shown: setting it only in `server/.env` is not enough for scripts run by hand.
+
+> **Moving an existing install:** stop the old process first, then copy `server/database.sqlite` into place before starting the service:
+> ```bash
+> sudo install -d -m 700 -o gamevault -g gamevault /var/lib/game-vault
+> sudo install -m 600 -o gamevault -g gamevault server/database.sqlite /var/lib/game-vault/database.sqlite
+> ```
 
 ### 6. Configure Nginx (Reverse Proxy)
 
@@ -280,13 +324,16 @@ In your domain registrar's DNS settings, add an **A record** pointing your domai
 
 ### 9. Create the First Admin Account
 
-After the server is running, create a root/admin user:
+After the server has started once, create a root/admin user. Stop the service first: the running app holds the database in memory and would overwrite the script's change.
 
 ```bash
-npm run setup:root -- --email=admin@yourdomain.com --password=your_secure_password
+sudo systemctl stop game-vault
+sudo DATABASE_PATH=/var/lib/game-vault/database.sqlite npm run setup:root -- --email=admin@yourdomain.com
+sudo chown gamevault:gamevault /var/lib/game-vault/database.sqlite
+sudo systemctl start game-vault
 ```
 
-If the email already exists, its role is upgraded to `root`. Otherwise a new account is created.
+The script prompts for a password when it needs one. If the email already exists, its role is upgraded to `root`. Otherwise a new account is created.
 
 ---
 
@@ -319,15 +366,15 @@ npm run install:all
 npm run build
 
 # 3. Restart the server process so it picks up the new server code
-pm2 restart game-vault
+sudo systemctl restart game-vault
 ```
 
 Notes:
-- Database migrations run automatically on server startup, so `pm2 restart` is sufficient to apply schema changes — no separate migration step is required.
-- If you changed `server/.env`, restart with `pm2 restart game-vault` for the new values to load.
+- Database migrations run automatically on server startup, so a service restart is sufficient to apply schema changes — no separate migration step is required.
+- If you changed `server/.env`, restart with `sudo systemctl restart game-vault` for the new values to load.
 - If you only changed frontend code (`client/src/`), you still need `npm run build` — production serves the pre-built static files in `client/dist/`, not live source.
-- If you only changed backend code (`server/`), `npm run build` is unnecessary; just restart with PM2.
-- Check the app came back up cleanly with `pm2 logs game-vault`.
+- If you only changed backend code (`server/`), `npm run build` is unnecessary; just restart the service.
+- Check the app came back up cleanly with `journalctl -u game-vault -n 50`.
 
 ---
 
@@ -356,10 +403,10 @@ Restart the server after editing `.env`. The file is only read on startup.
 
 ### The database file keeps getting reset
 
-The database file at `server/database.sqlite` persists between runs. If data is disappearing, check that you're not accidentally deleting the file or running a script that resets it.
+The database file persists between runs: `server/database.sqlite` in development, `/var/lib/game-vault/database.sqlite` in production. If data is disappearing, check that you're not accidentally deleting the file or running a script that resets it.
 
 ### My code changes aren't showing up after deploying
 
 - Frontend changes require `npm run build` before they're visible in production (see [Applying Code Changes](#applying-code-changes)).
-- Backend changes require a process restart (`pm2 restart game-vault`).
+- Backend changes require a process restart (`sudo systemctl restart game-vault`).
 - If you use a reverse proxy or CDN caching static assets, you may also need to clear that cache.
