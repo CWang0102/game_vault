@@ -30,5 +30,3 @@ CLAUDE.md
 .DS_Store
 Thumbs.db
 
-# Package locks (we use npm workspaces)
-package-lock.json
